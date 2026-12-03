@@ -832,6 +832,10 @@ describe("search and command tools", () => {
           ...process.env,
           VERCEL_TOKEN: "phase-nine-secret",
         },
+        fetchImpl: createProjectSetupFetchImpl(),
+        async fetchDeploymentMetadata() {
+          return null;
+        },
         vercelBinaryPath: "vercel",
         async executeProcess(input) {
           usedCwd = input.cwd ?? "";
@@ -874,6 +878,10 @@ describe("search and command tools", () => {
         env: {
           ...process.env,
           VERCEL_TOKEN: "phase-nine-secret",
+        },
+        fetchImpl: createProjectSetupFetchImpl(),
+        async fetchDeploymentMetadata() {
+          return null;
         },
         vercelBinaryPath: "vercel",
         async executeProcess(input) {

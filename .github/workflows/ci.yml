@@ -1,0 +1,46 @@
+name: Shipyard CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Lint, typecheck, test, and build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: shipyard
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: shipyard/package.json
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "20.20.2"
+          cache: pnpm
+          cache-dependency-path: shipyard/pnpm-lock.yaml
+      - name: Install dependencies
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+        run: pnpm install --frozen-lockfile
+      - name: Lint
+        run: pnpm lint
+      - name: Typecheck
+        run: pnpm typecheck
+      - name: Install Chromium for browser tests
+        run: pnpm exec playwright install --with-deps --only-shell chromium
+      - name: Install ripgrep for search tests
+        run: sudo apt-get install --yes ripgrep
+      - name: Test
+        run: pnpm test
+      - name: Build
+        run: pnpm build
