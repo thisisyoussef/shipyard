@@ -71,7 +71,7 @@ The runtime handles three types of turn.
 
 ## Quick Start
 
-Use Node.js 20.20.2 and pnpm 10.33.0 to match CI. Run the setup from the repository root.
+Use Node.js 20.20.2 and pnpm 10.33.0 to match CI. Install Git and ripgrep (`rg`), then run the setup from the repository root.
 
 ```sh
 pnpm --dir shipyard install --frozen-lockfile
