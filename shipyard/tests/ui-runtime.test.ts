@@ -3893,7 +3893,7 @@ describe("ui runtime contract", () => {
 
     try {
       const socket = new WebSocket(runtime.socketUrl);
-      const secondSocket = new WebSocket(runtime.socketUrl);
+      let secondSocket: WebSocket | null = null;
 
       try {
         const initialSessionStatePromise = waitForSocketMessage(
@@ -3932,14 +3932,16 @@ describe("ui runtime contract", () => {
           },
         });
 
-        await waitForSocketOpen(secondSocket);
-        const recoveredSnapshot = await waitForSocketMessage(
+        secondSocket = new WebSocket(runtime.socketUrl);
+        const recoveredSnapshotPromise = waitForSocketMessage(
           secondSocket,
           (message) =>
             message.type === "session:state" &&
             message.workbenchState.ultimateState.active,
           messageTimeoutMs,
         );
+        await waitForSocketOpen(secondSocket);
+        const recoveredSnapshot = await recoveredSnapshotPromise;
 
         expect(recoveredSnapshot).toMatchObject({
           type: "session:state",
@@ -3978,14 +3980,7 @@ describe("ui runtime contract", () => {
           },
         });
 
-        socket.send(
-          JSON.stringify({
-            type: "ultimate:toggle",
-            enabled: false,
-          }),
-        );
-
-        const stoppingState = await waitForSocketMessage(
+        const stoppingStatePromise = waitForSocketMessage(
           socket,
           (message) =>
             message.type === "ultimate:state" &&
@@ -3993,15 +3988,7 @@ describe("ui runtime contract", () => {
           messageTimeoutMs,
         );
 
-        expect(stoppingState).toMatchObject({
-          type: "ultimate:state",
-          state: {
-            active: true,
-            phase: "stopping",
-          },
-        });
-
-        const finalSequence = await collectMessagesUntil(
+        const finalSequencePromise = collectMessagesUntil(
           socket,
           (messages) =>
             messages.some(
@@ -4017,6 +4004,21 @@ describe("ui runtime contract", () => {
             ),
           messageTimeoutMs,
         );
+        socket.send(
+          JSON.stringify({
+            type: "ultimate:toggle",
+            enabled: false,
+          }),
+        );
+
+        expect(await stoppingStatePromise).toMatchObject({
+          type: "ultimate:state",
+          state: {
+            active: true,
+            phase: "stopping",
+          },
+        });
+        const finalSequence = await finalSequencePromise;
 
         const finalUltimateState = finalSequence.find(
           (message) =>
@@ -4040,7 +4042,7 @@ describe("ui runtime contract", () => {
         );
       } finally {
         socket.close();
-        secondSocket.close();
+        secondSocket?.close();
       }
     } finally {
       await runtime.close();
@@ -4049,6 +4051,8 @@ describe("ui runtime contract", () => {
 
   it("pauses ultimate mode for a manual quick edit and resumes the saved brief", async () => {
     const targetDirectory = await createTempDirectory("shipyard-ui-runtime-ultimate-pause-");
+    const stylesheetPath = path.join(targetDirectory, "style.css");
+    await writeFile(stylesheetPath, "body { background: red; }\n", "utf8");
     const discovery = await discoverTarget(targetDirectory);
     const sessionState = createSessionState({
       sessionId: "ui-ultimate-pause-session",
@@ -4059,7 +4063,13 @@ describe("ui runtime contract", () => {
     const observedBriefs: string[] = [];
     let ultimateInvocationCount = 0;
     const modelAdapter = createFakeModelAdapter([
-      createFakeTextTurnResult("Quick edit complete."),
+      createFakeTextTurnResult(JSON.stringify({
+        status: "edit",
+        filePath: "style.css",
+        oldBlock: "background: red;",
+        newBlock: "background: green;",
+        summary: "Changed the background color to green.",
+      })),
     ]);
 
     const runtime = await startUiRuntimeServer({
@@ -4134,12 +4144,13 @@ describe("ui runtime contract", () => {
       let secondSocket: WebSocket | null = null;
 
       try {
-        await waitForSocketOpen(socket);
-        await waitForSocketMessage(
+        const initialSessionStatePromise = waitForSocketMessage(
           socket,
           (message) => message.type === "session:state",
           messageTimeoutMs,
         );
+        await waitForSocketOpen(socket);
+        await initialSessionStatePromise;
 
         socket.send(
           JSON.stringify({
@@ -4296,6 +4307,9 @@ describe("ui runtime contract", () => {
           status: "success",
           summary: expect.stringContaining("completed"),
         });
+        await expect(readFile(stylesheetPath, "utf8")).resolves.toBe(
+          "body { background: green; }\n",
+        );
         const quickEditReadyState = quickEditSequence.find(
           (message) =>
             message.type === "session:state" &&

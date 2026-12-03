@@ -98,7 +98,7 @@ function waitForSocketMessage(
 afterEach(async () => {
   await Promise.all(
     createdDirectories.splice(0, createdDirectories.length).map((directory) =>
-      rm(directory, { recursive: true, force: true })
+      rm(directory, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 })
     ),
   );
 });
