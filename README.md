@@ -1,89 +1,91 @@
-# Shipyard Workspace
+# Shipyard
 
-This repository has two primary checked-in surfaces that work together but
-serve different jobs:
+[![Shipyard CI](https://github.com/thisisyoussef/shipyard/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/thisisyoussef/shipyard/actions/workflows/ci.yml)
 
-- `.ai/` is the helper harness for workflows, memory, templates, and execution
-  rules used while building inside this workspace.
-- `shipyard/` is the runnable TypeScript coding-agent application: CLI entry,
-  shared runtime, target-manager flow, planning/task-runner flow, browser
-  workbench backend, React frontend, tests, and product docs.
-- `test-targets/` holds checked-in sample targets for local verification
-  without pointing Shipyard back at its own source tree.
+A coding agent can edit a repository and still leave the operator guessing what changed, what passed, and where to restart after a failure. Shipyard is a TypeScript and LangGraph agent built to make those answers inspectable. It saves sessions and handoffs alongside the target, checks edits before reporting results, and shows diffs and command output in a browser workbench. [Runtime architecture](shipyard/docs/architecture/README.md)
 
-## Documentation Map
+## Demo
 
-- [`AGENTS.md`](./AGENTS.md): primary repository rulebook
-- [`.ai/README.md`](./.ai/README.md): helper-harness navigation guide
-- [`shipyard/README.md`](./shipyard/README.md): product overview, quick start,
-  and operator flows
-- [`shipyard/docs/README.md`](./shipyard/docs/README.md): durable product docs
-  hub
-- [`shipyard/docs/architecture/README.md`](./shipyard/docs/architecture/README.md):
-  runtime, graph, session-artifact, and browser-workbench diagrams
-- [`shipyard/src/README.md`](./shipyard/src/README.md): source tree guide
-- [`shipyard/src/plans/README.md`](./shipyard/src/plans/README.md): persisted
-  task-queue and task-runner flow
-- [`shipyard/src/ui/README.md`](./shipyard/src/ui/README.md): browser-runtime
-  backend guide
-- [`shipyard/tests/README.md`](./shipyard/tests/README.md): automated and
-  manual verification map
+The hosted app is down. The recorded rebuild log shows what the agent did, where it stopped, and how the operator resumed it after a provider timeout. [Recorded run log](shipyard/docs/submissions/ship-rebuild/ship-rebuild-log.md#intervention-log)
 
-## Working From The Repo Root
+## Architecture
 
-```bash
+```mermaid
+flowchart TD
+    CLI["Terminal REPL"] --> Router["Shared turn routing"]
+    UI["React workbench"] <-->|HTTP and WebSocket| Server["Node UI server"]
+    Server --> Router
+    Router --> TargetManager["Target selection"]
+    Router --> Queue["Planning and task queue"]
+    Router --> Triage["LangGraph triage"]
+    Queue -->|Next task| Triage
+    Triage --> Plan["Plan"]
+    Plan --> Act["Act: direct edit or model tool loop"]
+    Act --> Tools["Typed tools"]
+    Tools --> Target["Target repository"]
+    Act --> Verify["Verify: file, command, or browser checks"]
+    Verify -->|Failure| Recover["Restore checkpoint when available"]
+    Recover -->|Retry| Plan
+    Recover -->|Retry limit reached| Response["Report result"]
+    Verify -->|Pass| Response
+    Response --> State["Target-local sessions, handoffs, and JSONL traces"]
+    State -->|Resume| Router
+    State -.->|Trace export| LangSmith["Optional LangSmith"]
+```
+
+The CLI and workbench share the same execution engine. The browser workbench streams tool activity and exposes the saved session, file diffs, and command output. [Turn executor](shipyard/src/engine/turn.ts) · [Graph implementation](shipyard/src/engine/graph.ts) · [Workbench](shipyard/ui/README.md)
+
+## Evals and results
+
+| Evidence | Result |
+| --- | --- |
+| [Rebuild intervention log](shipyard/docs/submissions/ship-rebuild/ship-rebuild-log.md#intervention-log) | The loop stopped after 40 cycles with a timeout and connection error. The operator resumed from the persisted handoff. Repeated failures on the Team story caused a checkpoint restore and required the operator to redirect the work. |
+| [Rebuild analysis](shipyard/docs/submissions/ship-rebuild/comparative-analysis.md#performance-benchmarks) | The generated target produced a partial Ship UI. Its Vite bundle built, but the strict TypeScript build failed. |
+| [Evaluator calibration fixtures](shipyard/tests/fixtures/evaluator-calibration.ts) | The fixtures check three verdicts. A required command failure or a browser console failure fails verification. An inapplicable browser check preserves a passing command result. |
+| [Graph tests](shipyard/tests/graph-runtime.test.ts) and [handoff tests](shipyard/tests/handoff-artifacts.test.ts) | Automated cases cover checkpoint restore and retry, saved handoff resume, continuation limits, and corrupted handoff recovery. |
+
+## Run locally
+
+Use Node.js 20.20.2 and pnpm 10.33.0 to match CI. Run the setup from the repository root.
+
+```sh
+pnpm --dir shipyard install --frozen-lockfile
 pnpm --dir shipyard test-target:init
-pnpm --dir shipyard install
 pnpm --dir shipyard build
-pnpm --dir shipyard test
-pnpm --dir shipyard typecheck
 ```
 
-To run the built CLI against a specific target:
+For live model turns, copy [the environment template](shipyard/.env.example) to `shipyard/.env` and set `ANTHROPIC_API_KEY`. For OpenAI, set `SHIPYARD_MODEL_PROVIDER=openai` and `OPENAI_API_KEY`.
 
-```bash
-node shipyard/dist/bin/shipyard.js --target ./test-targets/tic-tac-toe
-```
-
-To start Shipyard in target-manager mode from the repo root:
-
-```bash
-node shipyard/dist/bin/shipyard.js --targets-dir ./test-targets
-```
-
-To launch the browser workbench after building:
-
-```bash
+```sh
+pnpm --dir shipyard test-target:cli
+# Or open the URL printed by the browser workbench.
 pnpm --dir shipyard test-target:ui
 ```
 
-## Layout
+Both commands use the included tic-tac-toe scaffold. Try `Create a playable tic-tac-toe page in this target.` To resume a CLI session, pass `--session <id>` with the same target. [Operator guide](shipyard/README.md)
 
-```text
-.
-├── .ai/
-│   ├── docs/
-│   ├── memory/
-│   ├── skills/
-│   ├── templates/
-│   └── workflows/
-├── test-targets/
-│   └── tic-tac-toe/
-└── shipyard/
-    ├── docs/
-    ├── src/
-    ├── tests/
-    └── ui/
+## Tests and CI
+
+[Shipyard CI](https://github.com/thisisyoussef/shipyard/actions/workflows/ci.yml) runs lint, type checks, the Vitest suite, and the production build on pull requests and pushes to `main`. The automated suite runs without model credentials. [Test map](shipyard/tests/README.md)
+
+```sh
+pnpm --dir shipyard lint
+pnpm --dir shipyard typecheck
+pnpm --dir shipyard test
+pnpm --dir shipyard build
 ```
 
-## Working Model
+## Design decisions and tradeoffs
 
-- Product code and product-facing documentation live under `shipyard/`.
-- Helper-harness changes belong under `.ai/` and should stay generic to this
-  repository.
-- Shipyard keeps one shared session model but supports three operator turn
-  paths: target-manager turns, planning turns (`plan:`, `next`, `continue`),
-  and code turns.
-- Story packs under `shipyard/docs/specs/` explain phased delivery work.
-  Durable onboarding and architecture notes live in the docs hub instead of
-  being hidden inside individual spec folders.
+- **One writer.** The coordinator owns edits while helpers gather context and verify results. This avoids competing writes to the same working copy and keeps write throughput bounded by one coordinator. [Agent roles](shipyard/src/agents/README.md)
+- **Anchored edits.** `edit_block` rejects a stale file hash or an anchor with multiple matches. The graph saves a checkpoint before the edit. A changed file requires a fresh read and a new anchor. [Edit tool](shipyard/src/tools/edit-block.ts) · [Checkpoints](shipyard/src/checkpoints/README.md)
+- **Verification scales with the task.** Small anchored edits can use deterministic file checks. Broader work can run target commands and inspect a local browser preview when one is available. This keeps simple edits quick, while the evidence for broader changes depends on the target's tests and preview. [Verification and recovery](shipyard/docs/architecture/README.md#what-each-node-does)
+
+## What's next
+
+- Unify saved sessions, plan queues, and handoffs under a durable execution thread. [Design spec](shipyard/docs/specs/phase-10/p10-s01-durable-graph-threads-and-unified-execution-state/feature-spec.md)
+- Expand evaluator coverage with reusable assertions and trace-backed regression cases. [Eval design spec](shipyard/docs/specs/phase-10/p10-s06-verification-planner-assertion-library-and-eval-ops/feature-spec.md)
+
+## License
+
+The MIT license covers Shipyard’s original work. Third-party materials retain their upstream terms. [License text](LICENSE)

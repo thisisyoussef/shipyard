@@ -1,16 +1,13 @@
 # Shipyard
 
-Shipyard is the runnable coding-agent application inside this workspace. It
-combines a persistent session model, explicit graph runtime, typed tool layer,
-target-manager flow, persisted plan/task queues, browser workbench, and
-target-local runtime artifacts under `.shipyard/`.
+Shipyard is a TypeScript coding agent for repository work that needs to survive
+an interrupted run. The terminal and browser workbench share a runtime that
+saves sessions, edit checkpoints, and handoffs under the target's `.shipyard/`
+directory.
 
-Shipyard currently exposes two operator surfaces over one shared runtime:
+The hosted app is down. See the [recorded rebuild log](docs/submissions/ship-rebuild/ship-rebuild-log.md#intervention-log) or start a local workbench below. The [project README](../README.md) has the architecture diagram, eval results, and CI badge.
 
-- terminal REPL mode for direct local iteration
-- `--ui` mode for the browser workbench
-
-Within those surfaces, Shipyard routes work through three turn types:
+The runtime handles three types of turn.
 
 - target-manager turns when Shipyard is started without `--target`
 - planning turns for `plan:`, followed by `next` and `continue`
@@ -74,40 +71,30 @@ Within those surfaces, Shipyard routes work through three turn types:
 
 ## Quick Start
 
-From the repo root:
+Use Node.js 20.20.2 and pnpm 10.33.0 to match CI. Run the setup from the repository root.
 
-```bash
+```sh
+pnpm --dir shipyard install --frozen-lockfile
 pnpm --dir shipyard test-target:init
-pnpm --dir shipyard install
 pnpm --dir shipyard build
-pnpm --dir shipyard test
-pnpm --dir shipyard typecheck
-node shipyard/dist/bin/shipyard.js --targets-dir ./test-targets
 ```
 
-To run directly against the checked-in sample target:
+Copy [the environment template](.env.example) to `.env` in this directory and
+set a model provider key for live turns. Choose either command to open the
+sample target.
 
-```bash
-node shipyard/dist/bin/shipyard.js --target ./test-targets/tic-tac-toe
-```
-
-To start the browser workbench after a build:
-
-```bash
+```sh
+pnpm --dir shipyard test-target:cli
 pnpm --dir shipyard test-target:ui
 ```
 
-From inside `shipyard/`:
+Run the first command from the repository root to open target-manager mode.
+Run the second to resume a saved session against the sample target.
 
-```bash
-pnpm test-target:init
-pnpm install
-pnpm build
-node dist/bin/shipyard.js --targets-dir ../test-targets
+```sh
+node --env-file-if-exists=shipyard/.env shipyard/dist/bin/shipyard.js --targets-dir ./test-targets
+node --env-file-if-exists=shipyard/.env shipyard/dist/bin/shipyard.js --target ./test-targets/tic-tac-toe --session YOUR_SESSION_ID
 ```
-
-Once you want a bare `shipyard` command outside the repo, link the package with
-your preferred global package-manager workflow.
 
 ## Model Provider Defaults
 
@@ -283,7 +270,7 @@ target-manager flow:
 - attach a persistent volume at `/app/workspace` and enable
   `SHIPYARD_REQUIRE_PERSISTENT_WORKSPACE=1` once the mount exists
 - set `SHIPYARD_ACCESS_TOKEN` if the public workbench should require a shared
-  unlock token
+  access token
 - set `OPENAI_API_KEY`, `SHIPYARD_MODEL_PROVIDER=openai`, and
   `SHIPYARD_OPENAI_MODEL=gpt-5.4` to pin hosted Railway production to
   OpenAI even though local Shipyard defaults remain Anthropic
@@ -313,9 +300,8 @@ target-manager flow:
   - the private preview URL is the internal target-app preview, when present
   - the public deployment URL is the external app URL produced by deploy flows
 
-If you use the repo-owned GitHub Actions deploy instead of Railway's native
-GitHub sync, the workflow already uploads `shipyard/` with `--path-as-root`
-and does not require a separate Railway `Root Directory` setting.
+The [GitHub Actions deploy workflow](../.github/workflows/railway-main-deploy.yml)
+builds and pushes a container image from `shipyard/` and deploys it to Railway.
 
 Hosted Shipyard keeps preview supervision for capability checks and browser
 evaluation, but the operator surface emphasizes target selection, file/output
